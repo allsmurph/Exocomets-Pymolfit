@@ -16,6 +16,7 @@ from astropy.time import Time
 from scipy.optimize import curve_fit
 from scipy.interpolate import make_interp_spline
 import numpy as np
+import pandas as pd
 #%%
 start_time = time.time()
 
@@ -25,10 +26,13 @@ def Gaussian(x, A, mu, sigma):
 
 # LOAD ARGUMENTS
 RAW_ROOT = Path('/srv/local/anba6163/Raw_Data')
-OUT = '/home/alst3712/exocomet_project/clean_data'
+OUT = '/srv/nfs/alst3712/exocomet_project/clean_data'
 VERBOSE = True
 EXTRACTION = False
-WORK = '/home/alst3712/exocomet_project/WORK'   # writable scratch folder where each date is copied and reduced
+WORK = '/srv/nfs/alst3712/exocomet_project/WORK'   # writable scratch folder where each date is copied and reduced
+Path(WORK).mkdir(parents=True, exist_ok=True)
+assert os.path.isdir(WORK)
+assert os.access(WORK, os.W_OK)
 
 folders = sorted(str(p) for p in RAW_ROOT.iterdir() if p.is_dir() and (p / 'raw').is_dir())
 
@@ -38,12 +42,18 @@ for f in folders:
     print(f"  {f}")
 #%%
 
+os.environ["ESOREX_PLUGIN_DIR"] = "/home/mjanso/esotools/lib/esopipes-plugins/cr2re-1.2.3:/home/mjanso/esotools/lib/esopipes-plugins/molecfit-4.2.3"
+
 def process(folder):
     print(f"Processing folder: {folder}")
     date_name = os.path.basename(os.path.normpath(folder))
     work_dir = os.path.join(WORK, date_name)
-    shutil.copytree(folder, work_dir, copy_function=os.symlink, dirs_exist_ok=True)
-    subprocess.run(['find', work_dir, '-type', 'd', '-exec', 'chmod', 'u+w', '{}', '+'], check=True)   # copies inherit read-only permissions
+    if os.path.exists(work_dir):
+        shutil.rmtree(work_dir)
+
+    # Create a fresh working directory
+    shutil.copytree(folder, work_dir)
+
     os.chdir(work_dir)
     cwd = os.getcwd()
 
@@ -148,7 +158,6 @@ def process(folder):
 
     out_dir = os.path.join(OUT, date_name)
     os.makedirs(out_dir, exist_ok=True)
-    shutil.move(cwd+'/product', os.path.join(out_dir, 'product'))
     shutil.move(cwd+'/star.dat', os.path.join(out_dir, 'star.dat'))
     os.chdir('/')
     shutil.rmtree(work_dir)
@@ -228,4 +237,4 @@ if failed:
 #                     all_err[j,n+chunk_size*i,pl] = np.sqrt(np.sum(err[pl_rows,n+chunk_size*i]**2 * psf**2))
 #                     anti_all_spec[j,n+chunk_size*i,pl] = np.sum(spec[anti_pl_rows,n+chunk_size*i]*anti_psf)  # anti
 #                     anti_all_err[j,n+chunk_size*i,pl] = np.sqrt(np.sum(err[anti_pl_rows,n+chunk_size*i]**2 * anti_psf**2))
-#
+# #                    if

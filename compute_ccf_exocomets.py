@@ -1,6 +1,7 @@
 #%%
 import pandas as pd
 import numpy as np
+from datetime import datetime
 # from utils import Task, FancyIter, cstr, Message, ccf_mask, FancyArg, Velocity
 # from utils.cross_correlation_tools import cross_correlate
 # #from cross_correlation_mod import cross_correlate
@@ -19,14 +20,15 @@ from scipy.ndimage import binary_dilation
 # #######################
 
 
-# spectrum_chunk = pd.read_csv('/home/alst3712/exocomet_project/clean_data/2022-04-05_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-05_M4368_base_preprocessed_merged.csv')
-# spectrum_chunk = pd.read_csv('/home/alst3712/exocomet_project/clean_data/2023-11-01_M4318/order_regions/tellurics_corrected_version_0.8.3_2023-11-01_M4318_base_preprocessed_merged.csv')
-# #spectrum_chunk = pd.read_csv('/home/alst3712/exocomet_project/clean_data/2025-09-27_M4461/order_regions/tellurics_corrected_version_0.8.3_2025-09-27_M4461_base_preprocessed_merged.csv')
+# spectrum_chunk = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2022-04-05_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-05_M4368_base_preprocessed_merged.csv')
+# spectrum_chunk = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2023-11-01_M4318/order_regions/tellurics_corrected_version_0.8.3_2023-11-01_M4318_base_preprocessed_merged.csv')
+# #spectrum_chunk = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2025-09-27_M4461/order_regions/tellurics_corrected_version_0.8.3_2025-09-27_M4461_base_preprocessed_merged.csv')
 
-T = 10
-spectrum = pd.read_csv('/home/alst3712/exocomet_project/clean_data/2022-04-11_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-11_M4368_base_preprocessed.csv')
-spectrumog = pd.read_csv('/home/alst3712/exocomet_project/clean_data/2022-04-11_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-11_M4368_base_preprocessed_merged.csv')
-model = pd.read_csv(f'/home/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_{T}K_1e+17_0.9cf.csv')
+T = 300
+molec = 'CO2'
+spectrum = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2022-04-11_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-11_M4368_base_preprocessed.csv')
+spectrumog = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2022-04-11_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-11_M4368_base_preprocessed_merged.csv')
+model = pd.read_csv(f'/srv/nfs/alst3712/exocomet_project/Opacity_spectra/{molec}_absorptions/{molec}_model_{T}K_1e+17_0.9cf.csv')
 
 # # base_chunk = '2022-04-05_M4368_2'
 
@@ -40,11 +42,11 @@ spectrum_sorted = (
 )
 
 plt.plot(spectrum_sorted['wavelength'], spectrum_sorted['flux.deviation'], label='tellurics corrected spectrum')
-plt.plot(model['wavelength'], model['flux'], label='CO model')
+plt.plot(model['wavelength'], model['flux'], label=f'{molec} model')
 plt.xlim(4680, 4780)
 #plt.ylim(-4, 2)
 plt.legend()
-plt.title(f'2022-04-11_M4368 spectrum and {T} K CO model')
+plt.title(f'2022-04-11_M4368 spectrum and {T} K {molec} model')
 plt.xlabel('Wavelength (nm)')
 plt.ylabel('Flux (arb. units)')
 plt.show()
@@ -92,7 +94,7 @@ plt.show()
 # ##################
 
 
-# model = pd.read_csv('/home/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_400K_1e+17_0.9cf_weighted.csv')
+# model = pd.read_csv('/srv/nfs/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_400K_1e+17_0.9cf_weighted.csv')
 # # model_files = glob.glob('Opacity_spectra/CO_absorptions/CO_model_*.csv')
 
 # # models = []
@@ -124,7 +126,7 @@ plt.show()
 
 # # Load your existing model
 # model = pd.read_csv(
-#     '/home/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_1000K_1e+17_0.9cf_weighted.csv'
+#     '/srv/nfs/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_1000K_1e+17_0.9cf_weighted.csv'
 # )
 
 # model = model.sort_values('wavelength').reset_index(drop=True)
@@ -221,14 +223,14 @@ C_KMS = 299792.458
 # =============================================================================
 
 OBS_FILES = sorted(glob.glob(
-    '/home/alst3712/exocomet_project/clean_data/**/*base_preprocessed_merged.csv',
+    '/srv/nfs/alst3712/exocomet_project/clean_data/**/*base_preprocessed_merged.csv',
     recursive=True,
 ))
 print(len(OBS_FILES), 'observations found')
 
 
-MODEL_FILES = sorted(glob.glob('/home/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_10K_*_0.9cf.csv'))
-
+MODEL_FILES = sorted(glob.glob(f'/srv/nfs/alst3712/exocomet_project/Opacity_spectra/{molec}_absorptions/{molec}_model_1000K_*_0.9cf.csv'))
+print(MODEL_FILES)
 VELOCITIES = np.arange(-300, 300.01, 0.5)   # km/s
 FLUX_COL = 'flux.no_baseline'               # data column used (per chunk: '<label>.<FLUX_COL>')
 USE_ERROR_COLUMN = True                     # False -> use the empirical point-to-point scatter per chunk
@@ -422,7 +424,17 @@ def summarize(N, D, v=None, exclude=None):
 # =============================================================================
 def plot_nights(name, per_obs, out_dir):
     keys = sorted(per_obs)                       # keys start with the date -> chronological
+    settings = sorted(set(k.split('_')[-1] for k in keys)) #get settings for colors
+
+    cmap = plt.get_cmap('Dark2')
+
+    setting_colors = {
+        setting: cmap(i % 10)
+        for i, setting in enumerate(settings)
+    }
+
     short = name.replace('CO_model_', '').replace('.csv', '')
+
     stats = [summarize(*per_obs[k]) for k in keys]
     snr = np.array([st[2] for st in stats])
     v_peak = np.array([st[0]['v_peak'] for st in stats])
@@ -433,20 +445,34 @@ def plot_nights(name, per_obs, out_dir):
     axs = axs[:, 0]
     norm_snr = []
 
-    colors = [plt.cm.Dark2(j % 8) for j in range(n)]
+    dates = [k.split('_')[0] for k in keys]
+    print(dates)
+    t0 = datetime.strptime(dates[0], "%Y-%m-%d")
 
-    for j, (ax, k, sn, vpeak) in enumerate(zip(axs, keys, snr, v_peak)):
+
+    for j, (ax, k, sn, vpeak, date) in enumerate(zip(axs, keys, snr, v_peak, dates)):
+
+        bary_corrected_v = pd.read_csv(f'/srv/nfs/alst3712/exocomet_project/clean_data/{k}/velocity.txt', header=None).iloc[0, 0]
+        print(bary_corrected_v)
+
         ipk = np.nanargmax(sn)
         sd = np.nanstd(sn[np.abs(VELOCITIES - VELOCITIES[ipk]) > EXCLUDE_KMS])
         y = sn / sd
         norm_snr.append(y)
-        ax.plot(VELOCITIES, y, lw=1, color=colors[j])
-        ax.text(0.01, 0.95, f'{k} -- peak: {vpeak:.1f} km/s',
+
+        setting = k.split('_')[-1]
+        t = datetime.strptime(date, "%Y-%m-%d")
+        days_after = (t - t0).days
+
+        color = setting_colors[setting]
+        ax.plot(VELOCITIES, y, lw=1, color=color)
+
+        ax.text(0.01, 0.95, f't = {days_after} d -- peak: {vpeak:.1f} km/s',
                 transform=ax.transAxes, fontsize=10, va='top')
-        ax.axvline(16.84, color='navy', linestyle=':', lw=1.5, alpha=0.99, label='stellar RV')
+        ax.axvline(bary_corrected_v, color='navy', linestyle=':', lw=1.5, alpha=0.99, label='v sys')
         ax.axvline(0, color='k', linestyle='--', lw=1.5, alpha=0.99, label='model rest frame')
         ax.set_ylabel('norm S/N', fontsize=12)
-    axs[0].legend()
+    axs[0].legend(fontsize=10)
     axs[-1].set_xlabel('Velocity [km/s]')
     axs[0].set_title(f'Per-night CCF (each normalised to its own noise), model {short}')
     fig.tight_layout()
@@ -455,10 +481,10 @@ def plot_nights(name, per_obs, out_dir):
     # 1b) same curves on top of each other, no date labels
     fig, ax = plt.subplots(figsize=(11, 4))
     for j, y in enumerate(norm_snr):
-        ax.plot(VELOCITIES, y, lw=1, alpha=0.7, color=colors[j])
+        ax.plot(VELOCITIES, y, lw=1, alpha=0.7)
     ax.set(xlabel='Velocity [km/s]', ylabel='norm S/N',
         title=f'All nights, model {short}')
-    ax.axvline(16.84, color='navy', linestyle=':', lw=1.5, alpha=0.99, label='stellar RV')
+    #ax.axvline(bary_corrected_v, color='navy', linestyle=':', lw=1.5, alpha=0.99, label='v sys')
     ax.axvline(0, color='k', linestyle='--', lw=1.5, alpha=0.99, label='model rest frame')
     ax.legend(fontsize=12)
     ax.grid(alpha=0.3)
@@ -488,8 +514,6 @@ def plot_nights(name, per_obs, out_dir):
     # axs[0].set_title(f'Night-to-night variation, model {short}')
     # fig.autofmt_xdate(); fig.tight_layout(); fig.savefig(f'{out_dir}/variation_{short}.png', dpi=150)
     # return res
-
-# %%
 
 #%%
 # =============================================================================

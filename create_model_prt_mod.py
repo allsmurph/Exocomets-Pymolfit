@@ -47,8 +47,8 @@ for model_data in models:
     flux = model_data['flux']
 
 
-#file = Path('/home/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_100K_1e+17_0.8cf.csv')
-#file = Path('/home/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_1000K_1e+17_0.9cf.csv')
+#file = Path('/srv/nfs/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_100K_1e+17_0.8cf.csv')
+#file = Path('/srv/nfs/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_1000K_1e+17_0.9cf.csv')
 #model = pd.read_csv(file)
 output_name = file.with_name(file.stem + '_weighted.csv')
 

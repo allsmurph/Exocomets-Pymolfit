@@ -33,12 +33,12 @@ observations = []
 for file in fits_files:
     date_dir = file.parent.parent.name
 
-    if "M" not in date_dir:
-        print(f"Skipping {date_dir}: not M-band")
+    if "L" in date_dir:
+        #print(f"Skipping {date_dir}: we don't care about L-band observations")
         continue
 
     region_dir = (
-        Path("/home/alst3712/exocomet_project/clean_data")
+        Path("/srv/nfs/alst3712/exocomet_project/clean_data")
         / date_dir
         / "order_regions"
     )
@@ -46,7 +46,7 @@ for file in fits_files:
 
     observations.append((file, region_dir))
 
-print(f"Found {len(observations)} M-band observations")
+print(f"Found {len(observations)} observations")
 
 # %%
 
@@ -98,6 +98,7 @@ def process_file(FILE, DIR, start_pixel, end_pixel):
     output_file = DIR / f"tellurics_corrected_version_{pymolfit_version}_{FILE.parent.parent.name}_base.dat"
 
     temp_file = output_file.with_suffix(".dat.tmp")
+    telluric_transmission_output = DIR / f"tellurics_transmission_spec.dat"
 
     # if output_file.exists() and os.access(output_file, os.R_OK):
     #     print(f"Corrected spectrum already exists at {output_file}. Skipping correction.")
@@ -159,6 +160,12 @@ def process_file(FILE, DIR, start_pixel, end_pixel):
                         continue
 
                 corrected = result.corrected.to_unit("nm")
+                transmission_spectrum = result.transmission
+                with open(telluric_transmission_output, "w") as f:
+                    f.write("# wavelength transmission\n")
+                    for wavelength, transmission in zip(transmission_spectrum.wavelength, transmission_spectrum.flux):
+                        f.write(f"{wavelength:.10f} {transmission:.10e}\n")
+
 
                 corrected_orders.append(np.column_stack((
                                     corrected.wavelength[start_pixel:end_pixel],
@@ -184,7 +191,7 @@ def process_file(FILE, DIR, start_pixel, end_pixel):
 n_jobs = 2
 if __name__ == '__main__':
     if observations:
-        results = Parallel(n_jobs = n_jobs)(delayed(process_file)(FILE, DIR, 40, -40) for FILE, DIR in observations[2:4])
+        results = Parallel(n_jobs = n_jobs)(delayed(process_file)(FILE, DIR, 40, -40) for FILE, DIR in observations[:2])
 
     print(
         f"\nTotal time taken: "

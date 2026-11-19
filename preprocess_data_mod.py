@@ -4,15 +4,15 @@
 ### Params ###
 ##############
 #%%
-
-DEFAULT_FOLDER = "/home/alst3712/exocomet_project/clean_data" #where full data is?
+import numpy as np
+DEFAULT_FOLDER = "/srv/nfs/alst3712/exocomet_project/clean_data" #where full data is?
 STD_TRESHOLD = 4
 PEAK_WIDTH = 2
 CHUNK_GAP_TRESHOLD = 1000 # will be multiplied by the average difference between two consecutive wavelengths
 # 1000 means that if the gap between two consecutive wavelengths is more than 1000 times the average gap, we consider it as a new chunk
 # 1000 => 1000*0.005nm = 5 nm
 CROP_BORDER = 0.8 # nm
-STAR_FOLDER = "/home/alst3712/exocomet_project/toy_data" #where cleaned stellar spetrum is?
+STAR_FOLDER = "/srv/nfs/alst3712/exocomet_project/toy_data" #where cleaned stellar spetrum is?
 CUT_TELLURIC = False
 
 ###############

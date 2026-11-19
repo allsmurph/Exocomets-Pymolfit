@@ -26,7 +26,7 @@ from utils import FancyArg, cstr, Message, FancyIter, Task, suggest_next_command
 with FancyArg.create("Merge all the files with a certain name in a folder"):
 
     FancyArg(
-        "f", default="/home/alst3712/exocomet_project/clean_data", help="File or folder. You need to prvide the path to the file or folder, not only the name. If file, all files with the same name in different observation folders will by merged together. Must be a .csv file. If folder, it must contain different subfolders corresponding to different observations. The script will then call itself on all the different file that it is able to find."
+        "f", default="/srv/nfs/alst3712/exocomet_project/clean_data", help="File or folder. You need to prvide the path to the file or folder, not only the name. If file, all files with the same name in different observation folders will by merged together. Must be a .csv file. If folder, it must contain different subfolders corresponding to different observations. The script will then call itself on all the different file that it is able to find."
     )
     # FancyArg(
     #     "planet", default="b", choices=['b', 'c'], help="Planet, necessary to compute velocity corrections."
