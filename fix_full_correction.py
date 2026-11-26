@@ -1,12 +1,12 @@
 #%%
 import os
 from pathlib import Path
-
+import pandas as pd
 import matplotlib.pyplot as plt
 import numpy as np
 from astropy.io import fits
 import pymolfit
-from pymolfit import Spectrum, correct, select_telluric_regions, AdvancedOptions
+from pymolfit import Spectrum, correct, select_telluric_regions, AdvancedOptions, Observation
 #from plotting_params import use_my_style
 import time
 #use_my_style()
@@ -16,40 +16,178 @@ print(pymolfit_version)
 
 start_time = time.time()
 
-
 # grab the file from one locatio
 # n...
 #FILE = Path(
 #    "/srv/local/anba6163/Clean_Data/2022-04-05_M4368/extr/cr2res_obs_nodding_extracted_combined.fits"
 #)
 
-base_dir = Path("/srv/local/anba6163/Clean_Data/")
-
-fits_files = sorted(
-    file for file in base_dir.rglob("cr2res_obs_nodding_extracted_combined.fits")
-    if "old" not in file.parts)
+ans = input('Are you reducing M band data? (y/n):').strip().lower()
+M_data = ans in ('y', 'yes', 'YES', 'true', 'True')
 
 observations = []
-for file in fits_files:
-    date_dir = file.parent.parent.name
 
-    if "L" in date_dir:
-        #print(f"Skipping {date_dir}: we don't care about L-band observations")
-        continue
+if M_data:
+    base_dir = Path("/srv/local/anba6163/Clean_Data/")
 
-    region_dir = (
-        Path("/srv/nfs/alst3712/exocomet_project/clean_data")
-        / date_dir
-        / "order_regions"
-    )
-    region_dir.mkdir(parents=True, exist_ok=True)
+    fits_files = sorted(
+        file for file in base_dir.rglob("cr2res_obs_nodding_extracted_combined.fits")
+        if "old" not in file.parts)
 
-    observations.append((file, region_dir))
+    for file in fits_files:
+        date_dir = file.parent.parent.name
 
-print(f"Found {len(observations)} observations")
+        if "L" in date_dir:
+            #print(f"Skipping {date_dir}: we don't care about L-band observations")
+            continue
 
+        region_dir = (
+            Path("/srv/nfs/alst3712/exocomet_project/clean_data")
+            / date_dir
+        )
+        region_dir.mkdir(parents=True, exist_ok=True)
+
+        observations.append((file, region_dir))
+
+    print(f"Found {len(observations)} observations")
+    print(observations)
+
+else:
+    base_dir = Path("/srv/nfs/alst3712/exocomet_project/clean_data/")
+
+    #path we neee: /srv/nfs/alst3712/exocomet_project/clean_data/2025-09-30_K2192/star.dat
+    stellar_spectra = sorted(file for file in base_dir.rglob("star.dat"))
+    print(stellar_spectra)
+    for file in stellar_spectra:
+        date_dir = file.parent.name
+
+        observations.append(file)
+
+    print(f"Found {len(observations)} observations")
+    print(observations)
+        
 # %%
+########################## FOR KHJ BAND DATA ##################################
 
+def read_KHJ_spectra(path):
+    spectrum = pd.read_csv(path, delimiter=r'\s+', names=['wavelength', 'flux', 'error'])
+    wl_col = spectrum['wavelength']
+    flux_col = spectrum['flux']
+    
+    wl_sep = np.diff(wl_col)
+    med_wl_sep = np.median(wl_sep)
+    print(med_wl_sep)
+    gap_indices = np.where(wl_sep > 100*med_wl_sep)[0]
+    split_points = gap_indices + 1 #the split point is the one before the split
+
+    wl_chunks = np.split(wl_col, split_points)
+    # same for flux:
+    flux_chunks = np.split(flux_col, split_points)
+    err_chunks = np.split(spectrum['error'], split_points)
+
+    # for chunk1, chunk2 in zip(wl_chunks, flux_chunks):
+    #     plt.plot(chunk1[50:], chunk2[50:])
+    # plt.show()
+    return wl_chunks, flux_chunks, err_chunks
+
+for obs in observations:
+    read_KHJ_spectra(obs)
+#%%
+
+def perform_tell_correction_KHJ(file):
+
+
+    date_dir = file.parent.name
+    output_dir = (Path("/srv/nfs/alst3712/exocomet_project/clean_data")
+                    / date_dir)
+    
+    header = pd.read_csv(output_dir/'header.csv')
+
+    output_file = output_dir / f"tellurics_corrected_version_{pymolfit_version}_{file.parent.name}_base.dat"
+
+    telluric_transmission_output = output_dir / f"tellurics_transmission_spec.dat"
+
+    wl_chunks, flux_chunks, err_chunks = read_KHJ_spectra(file)
+
+    corrected_orders = []
+    transmission_orders = []
+    n_orders = len(wl_chunks)
+
+    science = header[header['DPR.CATG'] == 'SCIENCE']
+    h = science.iloc[0]  # first exposure; airmass won't change much across the OB
+
+
+    # Paranal coordinates for CRIRES+ (VLT)
+    obs = Observation(
+        time=h['DATE-OBS'],                        # ISO string, fine as-is
+        latitude_deg=-24.6272,                     # VLT Paranal
+        longitude_deg=-70.4045,
+        altitude_m=2635.0,
+        airmass=science['TEL.AIRM.START'].mean(),  # or just h['TEL.AIRM.START']
+        target_ra_deg=h['RA'],                     # 86.82...
+        target_dec_deg=h['DEC'],                   # -51.06...
+        pwv_mm=h['OBS.WATERVAPOUR'],               # you have this — 1.3–1.39 mm
+        wavelength_frame='observatory')
+    
+    for i, (wl, spec, err) in enumerate(zip(wl_chunks, flux_chunks, err_chunks)):
+        print(f"working on order {i} of {n_orders} ({date_dir})")
+        try:
+            spectrum = Spectrum(wavelength = wl,
+                                flux = spec,
+                                uncertainty = err,
+                                wavelength_unit='nm',
+                                wavelength_medium='vacuum',
+                                observation=obs)
+
+
+            result = correct(
+                input_path = spectrum,
+                wavelength_medium='vacuum',
+                wavelength_unit='nm')   
+
+        except Exception as exc:
+                print(
+                    f"FAILED: "
+                    f"file={date_dir}, order={wl}, "
+                    f"error={type(exc).__name__}: {exc}",
+                    flush=True,
+                )
+                continue
+
+
+        corrected = result.corrected.to_unit("nm")
+        transmission_spectrum = result.transmission
+
+        #there is no wavelength column, hopefully I can assume it's the same?!
+        transmission_orders.append(np.column_stack((
+                            corrected.wavelength,
+                            transmission_spectrum)))                
+        
+        corrected_orders.append(np.column_stack((
+                            corrected.wavelength,
+                            corrected.flux,
+                            corrected.uncertainty)))
+
+    corrected_data = np.vstack(corrected_orders)
+    trans_data = np.vstack(transmission_orders)
+
+    with open(output_file, "w") as f:
+        f.write("# wavelength flux error\n")
+        for wavelength, flux, error in corrected_data:
+                    f.write(f"{wavelength:.10f} {flux:.10e} {error:.10e}\n")
+
+    with open(telluric_transmission_output, "w") as f:
+        f.write("# wavelength transmission\n")
+        for wavelength, transmission in trans_data:
+            f.write(f"{wavelength:.10f} {transmission:.10e}\n")
+
+    print(f"Saved corrected spectrum to {output_file}")
+
+    return f'Success! {date_dir} completed'
+
+
+#%%
+################### FOR M BAND DATA WITH MULTIPLE ORDERS  ###################################
 #for 1 file, you can do the following to correct all orders in one go:
 def load_all_orders(path):
     orders = {}
@@ -71,27 +209,10 @@ def load_all_orders(path):
 
     return orders
 
-
-# def make_region_file(spectrum, path):
-#     selector = select_telluric_regions(
-#         spectrum, show=False,
-#         automatic_region_half_width_pixels=20, #default is 12
-#     )
-
-    # try:
-    #     selector.add_automatic_fit_regions(400)  # Per order; overlapping windows are merged.
-    #     selector.save(path)
-    # finally:
-    #     selector.close()
-
-# %%
-
 def process_file(FILE, DIR, start_pixel, end_pixel):
     date_dir = FILE.parent.parent.name
-
-
-    #orders = load_all_orders(FILE)
     corrected_orders = []
+    transmission_orders = []
 
     DIR.mkdir(exist_ok=True)
 
@@ -118,8 +239,8 @@ def process_file(FILE, DIR, start_pixel, end_pixel):
                 elif name.endswith("_ERR"):
                     err_columns.append(name)
 
-            for wl, spec, err in zip(wl_columns[:2], spec_columns[:2], err_columns[:2]):
-                print(f"working on chip {chip}, order {wl.removesuffix("_01_WL")} ({date_dir})")
+            for wl, spec, err in zip(wl_columns[:], spec_columns[:], err_columns[:]):
+                print(f"working on chip {chip}/{len(hdus[1:])}, order {wl.removesuffix("_01_WL")} ({date_dir})")
                 try:
                     result = correct(
                         input_path=FILE,
@@ -161,39 +282,52 @@ def process_file(FILE, DIR, start_pixel, end_pixel):
 
                 corrected = result.corrected.to_unit("nm")
                 transmission_spectrum = result.transmission
-                with open(telluric_transmission_output, "w") as f:
-                    f.write("# wavelength transmission\n")
-                    for wavelength, transmission in zip(transmission_spectrum.wavelength, transmission_spectrum.flux):
-                        f.write(f"{wavelength:.10f} {transmission:.10e}\n")
 
-
+                #there is no wavelength column, hopefully I can assume it's the same?!
+                transmission_orders.append(np.column_stack((
+                                    corrected.wavelength[start_pixel:end_pixel],
+                                    transmission_spectrum[start_pixel:end_pixel])))                
+                
                 corrected_orders.append(np.column_stack((
                                     corrected.wavelength[start_pixel:end_pixel],
                                     corrected.flux[start_pixel:end_pixel],
                                     corrected.uncertainty[start_pixel:end_pixel])))
 
-
     corrected_data = np.vstack(corrected_orders)
+    trans_data = np.vstack(transmission_orders)
 
     with open(temp_file, "w") as f:
         f.write("# wavelength flux error\n")
-
         for wavelength, flux, error in corrected_data:
                     f.write(f"{wavelength:.10f} {flux:.10e} {error:.10e}\n")
 
     os.replace(temp_file, output_file)
 
+    with open(telluric_transmission_output, "w") as f:
+        f.write("# wavelength transmission\n")
+        for wavelength, transmission in trans_data:
+            f.write(f"{wavelength:.10f} {transmission:.10e}\n")
+
     print(f"Saved corrected spectrum to {output_file}")
 
     return f'Success! {date_dir} completed'
 
+#%%
+################################### RUN THE TELLURIC CORRECTIONS #########################################
 
-n_jobs = 2
+n_jobs = len(observations)
+
 if __name__ == '__main__':
-    if observations:
-        results = Parallel(n_jobs = n_jobs)(delayed(process_file)(FILE, DIR, 40, -40) for FILE, DIR in observations[:2])
 
+    if observations and M_data:
+        results = Parallel(n_jobs = n_jobs)(delayed(process_file)(FILE, DIR, 40, -40) for FILE, DIR in observations[:])
+
+    elif observations and not M_data:
+        results = Parallel(n_jobs=n_jobs)(delayed(perform_tell_correction_KHJ)(obs) for obs in observations)
     print(
         f"\nTotal time taken: "
         f"{(time.time() - start_time) / 60:.2f} minutes"
     )
+
+
+

@@ -17,7 +17,17 @@ from scipy.optimize import curve_fit
 from scipy.interpolate import make_interp_spline
 import numpy as np
 import pandas as pd
+from datetime import datetime
 #%%
+LOG_PATH = f'/srv/nfs/alst3712/exocomet_project/logs/log_{datetime.now():%Y-%m-%d_%H%M}.txt'
+
+# this is needed to catch the subprocesses like esorex runs not just print() statements
+sys.stdout.reconfigure(line_buffering=True)
+sys.stderr.reconfigure(line_buffering=True)
+_tee = subprocess.Popen(['tee', '-a', LOG_PATH], stdin=subprocess.PIPE)
+os.dup2(_tee.stdin.fileno(), sys.stdout.fileno())
+os.dup2(_tee.stdin.fileno(), sys.stderr.fileno())
+
 start_time = time.time()
 
 # FUNCTIONS
@@ -178,6 +188,8 @@ if failed:
     print("Failed folders:")
     for f in failed:
         print(f"  {f}")
+
+        
 # # PLANET'S SPECTRA EXTRACTION
 # pipeline.remove_starlight(nod_ab='A', input_folder='correct_wavelengths_2d', lp_window_length=501, telluric_mask=(0.6, 1.6), svd_broadening_kernel=True)
 # print("-------------------------\nPlanet spectra extraction\n-------------------------")

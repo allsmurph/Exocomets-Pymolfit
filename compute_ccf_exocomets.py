@@ -7,7 +7,10 @@ from datetime import datetime
 # #from cross_correlation_mod import cross_correlate
 import matplotlib.pyplot as plt
 from scipy.ndimage import binary_dilation
-# import glob
+import glob
+from pathlib import Path
+from plotting_params import use_my_style
+use_my_style()
 # import re
 
 # ##############################################
@@ -15,190 +18,89 @@ from scipy.ndimage import binary_dilation
 # ##############################################
 
 
-# #######################
-# ## Load the spectrum ##
-# #######################
-
-
-# spectrum_chunk = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2022-04-05_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-05_M4368_base_preprocessed_merged.csv')
-# spectrum_chunk = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2023-11-01_M4318/order_regions/tellurics_corrected_version_0.8.3_2023-11-01_M4318_base_preprocessed_merged.csv')
-# #spectrum_chunk = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2025-09-27_M4461/order_regions/tellurics_corrected_version_0.8.3_2025-09-27_M4461_base_preprocessed_merged.csv')
+# ############################
+# ## Testing interpolation ###
+# ############################
 
 T = 300
-molec = 'CO2'
-spectrum = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2022-04-11_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-11_M4368_base_preprocessed.csv')
-spectrumog = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2022-04-11_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-11_M4368_base_preprocessed_merged.csv')
-model = pd.read_csv(f'/srv/nfs/alst3712/exocomet_project/Opacity_spectra/{molec}_absorptions/{molec}_model_{T}K_1e+17_0.9cf.csv')
+molec = 'SiO'
+cross_sec = 1e18
+cf = 0.9
 
-# # base_chunk = '2022-04-05_M4368_2'
-
-spectrum_sorted = (
-    spectrum
-    #.replace([np.inf, -np.inf], np.nan)
-    #.dropna(subset=['wavelength', 'flux.deviation'])
-    .sort_values('wavelength')
-    #.drop_duplicates(subset='wavelength', keep='first')
-    #.reset_index(drop=True)
-)
-
-plt.plot(spectrum_sorted['wavelength'], spectrum_sorted['flux.deviation'], label='tellurics corrected spectrum')
-plt.plot(model['wavelength'], model['flux'], label=f'{molec} model')
-plt.xlim(4680, 4780)
-#plt.ylim(-4, 2)
-plt.legend()
-plt.title(f'2022-04-11_M4368 spectrum and {T} K {molec} model')
-plt.xlabel('Wavelength (nm)')
-plt.ylabel('Flux (arb. units)')
-plt.show()
 #%%
-# # spectrum_sorted = (
-# #     spectrum_chunk
-# #     .replace([np.inf, -np.inf], np.nan)
-# #     .dropna(subset=[f'{base_chunk}.wavelength', f'{base_chunk}.flux.no_baseline'])
-# #     .sort_values(f'{base_chunk}.wavelength')
-# #     .drop_duplicates(subset=f'{base_chunk}.wavelength', keep='first')
-# #     .reset_index(drop=True)
-# # )
 
-# # Identify all base chunks from the column names
-# base_chunks = sorted({
-#     col.rsplit('.', 1)[0]
-#     for col in spectrum_chunk.columns
-#     if col.endswith('.wavelength')
-# })
+tell_trans_files = glob.glob('clean_data/*/order_regions/tellurics_transmission_spec.dat')
+spectra = glob.glob('clean_data/*/order_regions/tellurics_corrected_version*.dat')
+print(len(tell_trans_files), len(spectra))
 
-# # Create a sorted dataframe for each chunk
-# spectra_sorted = {}
-
-# for base_chunk in base_chunks:
-#     spectra_sorted[base_chunk] = (
-#         spectrum_chunk
-#         .replace([np.inf, -np.inf], np.nan)
-#         .dropna(subset=[
-#             f'{base_chunk}.wavelength',
-#             f'{base_chunk}.flux.no_baseline'
-#         ])
-#         .sort_values(f'{base_chunk}.wavelength')
-#         .drop_duplicates(subset=f'{base_chunk}.wavelength', keep='first')
-#         .reset_index(drop=True)
-#     )
-
-#     print(np.all(np.diff(spectra_sorted[base_chunk][f'{base_chunk}.wavelength']) > 0))
-#     plt.plot(spectra_sorted[base_chunk][f'{base_chunk}.wavelength'], spectra_sorted[base_chunk][f'{base_chunk}.flux.no_baseline'])
-#     plt.show()
-
-# #%% 
-
-# ##################
-# ## Load a model ##
-# ##################
+def interp_telluric_gaps(wl, flux, tellur_wl, tellur_trans, threshold=0.8):
+    """
+    Mask regions where tellurics dominate (given a threshold) and interpolate over them
+    """
+    trans = np.interp(wl, tellur_wl, tellur_trans, left=1.0, right=1.0)
+    good = trans >= threshold
+    print(f'[telluric] {(~good).mean():.1%} of pixels interpolated over')
+    wl_lambda = np.median(np.diff(wl))
+    wl_grid = np.arange(wl.min(), wl.max() + wl_lambda, wl_lambda)
+    if (~good).mean() < 0.95:
+        flux_uniform = np.interp(wl_grid, wl[good], flux[good])
+        return wl_grid, flux_uniform
+    else:
+        return None
 
 
-# model = pd.read_csv('/srv/nfs/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_400K_1e+17_0.9cf_weighted.csv')
-# # model_files = glob.glob('Opacity_spectra/CO_absorptions/CO_model_*.csv')
+fig, axes = plt.subplots(4, 4, figsize=(18,16))
+axes_flat = axes.ravel()
 
-# # models = []
+for ax, file_tell, file_data in zip(axes_flat, tell_trans_files, spectra):
+    tell_trans = pd.read_csv(file_tell, delimiter=r'\s+', 
+                            comment='#', names=('wavelength', 'transmission'))
+    data_df = pd.read_csv(file_data, delimiter=r'\s+', 
+                            comment='#', names=('wavelength', 'flux', 'err'))
+    data_df = data_df.sort_values('wavelength')
+    data_df['flux'] = data_df['flux'] / np.nanmedian(data_df['flux'])
 
-# # for file in model_files:
-# model = (
-#     model
-#     .replace([np.inf, -np.inf], np.nan)
-#     .dropna(subset=['wavelength', 'flux'])
+    wl_uniform, flux_after_interp = interp_telluric_gaps(data_df['wavelength'], data_df['flux'],
+                    tell_trans['wavelength'], tell_trans['transmission'])
+    
+    ax.scatter(data_df['wavelength'], data_df['flux'], s=3, label='data w/o tellurics')
+    ax.scatter(tell_trans['wavelength'], tell_trans['transmission'], s=3, label='telluric transmission')
+    #ax.set_xlim(5210, 5260)
+    if flux_after_interp is not None:
+        ax.scatter(wl_uniform, flux_after_interp, s=3, label='interpolated data')
+
+    #ax.set_title(Path(file_tell).parent.parent)
+fig.text(0.02, 0.5, 'Flux (nm)', ha='center', rotation='vertical')
+fig.text(0.5, 0.02, 'Wavelength (nm)', va='center')
+plt.legend(loc='center left', bbox_to_anchor=(1, 0.5))
+plt.tight_layout(rect=[0.04, 0.04, 1, 1])  # leave room for the labels
+plt.show()
+
+
+#%%
+# spectrum = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2022-04-11_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-11_M4368_base_preprocessed.csv')
+# spectrumog = pd.read_csv('/srv/nfs/alst3712/exocomet_project/clean_data/2022-04-11_M4368/order_regions/tellurics_corrected_version_0.8.3_2022-04-11_M4368_base_preprocessed_merged.csv')
+# model = pd.read_csv(f'/srv/nfs/alst3712/exocomet_project/Opacity_spectra/{molec}_absorptions/{molec}_model_{T}K_1e+17_0.9cf.csv')
+
+# # # base_chunk = '2022-04-05_M4368_2'
+
+# spectrum_sorted = (
+#     spectrum
+#     #.replace([np.inf, -np.inf], np.nan)
+#     #.dropna(subset=['wavelength', 'flux.deviation'])
 #     .sort_values('wavelength')
-#     .drop_duplicates(subset='wavelength', keep='first'))
-# #models.append(model)
-
-# plt.plot(model['wavelength'][10:-2], model['flux'][10:-2])
-# #print(f'Will cross-correlate with {len(models)} models')
-
-# #%% 
-
-# ##########################
-# ## Load a shifted model ##
-# ##########################
-
-# import numpy as np
-# import pandas as pd
-# import matplotlib.pyplot as plt
-
-# # Speed of light in km/s
-# c_kms = 299792.458
-
-# # Load your existing model
-# model = pd.read_csv(
-#     '/srv/nfs/alst3712/exocomet_project/Opacity_spectra/CO_absorptions/CO_model_1000K_1e+17_0.9cf_weighted.csv'
+#     #.drop_duplicates(subset='wavelength', keep='first')
+#     #.reset_index(drop=True)
 # )
 
-# model = model.sort_values('wavelength').reset_index(drop=True)
-
-# # Inject a known velocity
-# injected_velocity = -20  # km/s
-
-# # Create shifted spectrum
-# shifted_model = model.copy()
-
-# shifted_model['wavelength'] = (
-#     model['wavelength'] * (1 + injected_velocity / c_kms)
-# )
-
-# # Save it if you want
-# # shifted_model.to_csv('CO_model_1000K_1e+17_0.9cf_shifted.csv', index=False)
-
-# #%%
-# print(np.all(np.diff(spectra_sorted[base_chunk][f'{base_chunk}.wavelength']) > 0))
-# print(np.all(np.diff(model['wavelength']) > 0))
-# #%%
-
-# ###################################
-# ### Check which model fits best ###
-# ###################################
-
-# # for m, f in zip(models[:], model_files[:]):
-# #     match = re.search(r'(\d+K_.*)$', f)
-# #     extracted = match.group(1)
-
-# #     print(extracted)    
-# #     ccf = cross_correlate(m, m, velocities,
-# #                             x_axis=['wavelength', 'wavelength'],
-# #                             y_axis=['flux', 'f'])
-# #     plt.plot(velocities, ccf)
-# #     plt.title(f'Using model {extracted}')
-# #     plt.show()
-# #%%
-# velocities = np.linspace(-300, 300, 1000)
-
-# ###################################
-# ######## Define weights ###########
-# ###################################
-
-# error = spectrum_chunk[f'{base_chunk}.error']
-# model_interp = np.interp(spectrum_chunk[f'{base_chunk}.wavelength'], model['wavelength'], model['weight.smooth'])
-# weight = model_interp / error**2
-
-# model['ccf_flux'] = (
-#     model['flux.no_baseline'] - model['flux.no_baseline'].mean()
-# ) / model['flux.no_baseline'].std()
-
-# shifted_model['ccf_flux'] = model['ccf_flux']
-
-# #%%
-
-# for bc in base_chunks:
-#     spectrum_sorted = spectra_sorted[bc]
-#     ccf = cross_correlate(model, spectrum_sorted, velocities, #weight=weight,
-#                             x_axis=[f'wavelength', f'{bc}.wavelength'],
-#                             y_axis=[f'flux.no_baseline', f'{bc}.flux.no_baseline'])
-
-#     plt.plot(velocities, ccf)
-#     #plt.xlim(-10, 10)
-#     plt.xlabel('Velocity (km/s)')
-#     plt.ylabel('Cross-Correlation Function (CCF)')
-#     plt.title(f'Cross-Correlation for {bc}')
-#     plt.show()
-# #%%
-# arg = ccf.argmax()
-# print(velocities[arg])
-# #plt.title(f'Using model {extracted}')
+# plt.plot(spectrum_sorted['wavelength'], spectrum_sorted['flux.deviation'], label='tellurics corrected spectrum')
+# plt.plot(model['wavelength'], model['flux'], label=f'{molec} model')
+# plt.xlim(4680, 4780)
+# #plt.ylim(-4, 2)
+# plt.legend()
+# plt.title(f'2022-04-11_M4368 spectrum and {T} K {molec} model')
+# plt.xlabel('Wavelength (nm)')
+# plt.ylabel('Flux (arb. units)')
 # plt.show()
 
 #%%
@@ -223,13 +125,13 @@ C_KMS = 299792.458
 # =============================================================================
 
 OBS_FILES = sorted(glob.glob(
-    '/srv/nfs/alst3712/exocomet_project/clean_data/**/*base_preprocessed_merged.csv',
+    '/srv/nfs/alst3712/exocomet_project/clean_data/*/order_regions/*base_preprocessed_merged.csv',
     recursive=True,
 ))
 print(len(OBS_FILES), 'observations found')
 
 
-MODEL_FILES = sorted(glob.glob(f'/srv/nfs/alst3712/exocomet_project/Opacity_spectra/{molec}_absorptions/{molec}_model_1000K_*_0.9cf.csv'))
+MODEL_FILES = sorted(glob.glob(f'/srv/nfs/alst3712/exocomet_project/Opacity_spectra/{molec}_absorptions/{molec}_model*_{cross_sec}_{cf}cf.csv'))
 print(MODEL_FILES)
 VELOCITIES = np.arange(-300, 300.01, 0.5)   # km/s
 FLUX_COL = 'flux.no_baseline'               # data column used (per chunk: '<label>.<FLUX_COL>')
@@ -243,15 +145,22 @@ RUN_TESTS = True                            # injection / noise tests before the
 OUT_DIR = 'ccf_output'
 MODELS_TO_PLOT = None                       # list of model file names to plot, or None -> top 3 by mean per-night S/N
 
+TELLUR_THRESH = 0.95
 
 # =============================================================================
 # LOADING
 # =============================================================================
 def load_observation(path):
+    from pathlib import Path
     """Read a wide 'merged' csv -> list of raw chunk dicts (one per '<label>.wavelength' column).
     Also clean up - remove nans, duplicate wavelengths, sort by wavelength."""
+    my_path = Path(path)
     df = pd.read_csv(path)
+    df2 = pd.read_csv(my_path.parent/'tellurics_transmission_spec.dat', comment='#', delimiter=r'\s+',
+                    names=['wavelength', 'transmission'])
+    print(df2)
     labels = sorted({c.rsplit('.', 1)[0] for c in df.columns if c.endswith('.wavelength')})
+    print(labels)
     chunks = []
     for lab in labels:
         wl_c, fl_c, er_c = f'{lab}.wavelength', f'{lab}.{FLUX_COL}', f'{lab}.error'
@@ -260,27 +169,30 @@ def load_observation(path):
         cols = [wl_c, fl_c] + ([er_c] if er_c in df else [])
         d = (df[cols].replace([np.inf, -np.inf], np.nan).dropna()
             .sort_values(wl_c).drop_duplicates(subset=wl_c))
+        wl_t = df2['wavelength']
+        tr_c = df2['transmission']
         chunks.append(dict(
             label=lab,
             obs=lab.rsplit('_', 1)[0],           # 'date_setting' (drops the chunk number)
             wl=d[wl_c].to_numpy(float),
             flux=d[fl_c].to_numpy(float),
             err=d[er_c].to_numpy(float) if er_c in d else None,
+            tell_wl = wl_t.to_numpy(float),
+            tell_trans = tr_c.to_numpy(float)
         ))
     return chunks
 
 def prepare_chunk(ch):
-    """Noise estimate, outlier clipping, optional high-pass, rest-frame wavelength."""
+    """Noise estimate, outlier clipping, optional high-pass"""
     fl = ch['flux'].copy()
     dd = np.diff(fl)
+    #check sigma formula 
+    #take flux at every point, divide by sigma pointwise, take median of that => get rough snr at every data point
+    #take median of flux/sigma for weighting. higher snr should have higher weights. be careful of negative fluxes - if snr is <0, clamp to zero
     sig = 1.4826 * np.median(np.abs(dd - np.median(dd))) / np.sqrt(2)   # robust point-to-point sigma
     if not np.isfinite(sig) or sig <= 0:
         return None
     err = ch['err']
-
-    sigma_lim = 3
-    hot_wl = ch['wl'][(fl > np.median(fl) + sigma_lim * sig) & (err > 0)]
-
     keep = np.isfinite(err) & (err > 0) & (fl < np.median(fl) + CLIP_SIGMA * sig)  # positive outliers only: don't clip real lines
     if keep.sum() < 50:
         return None
@@ -288,34 +200,16 @@ def prepare_chunk(ch):
     wl = ch['wl'][keep]
     return dict(label=ch['label'], obs=ch['obs'], wl=wl, wl_corr=wl / (1 + corr / C_KMS),
                 flux=fl[keep], err=err[keep], sigma_emp=sig,
-                hot_wl=hot_wl, all_wl=ch['wl'])
+                tell_wl=ch['tell_wl'], tell_trans=ch['tell_trans'], all_wl=ch['wl'])
 
-TELL_MIN_NIGHTS = 2       # flagged in at least this many nights...
-TELL_MIN_FRAC = 0.5       # ...and at least this fraction of the nights covering that wavelength
-TELL_PAD_KMS = 10         # widen each flagged region by this much on either side
-
-def build_telluric_mask(chunks):
-    """Returns keep(wl) -> True for pixels NOT at a wavelength that is repeatedly 'hot' across nights."""
-    wmin = min(c['all_wl'].min() for c in chunks)
-    wmax = max(c['all_wl'].max() for c in chunks)
-    dlam = 0.5 * np.mean([wmin, wmax]) / (RESOLUTION or 1e5)       # half a resolution element
-    nb = int((wmax - wmin) / dlam) + 2
-    obs = sorted({c['obs'] for c in chunks})
-    flagged = {o: np.zeros(nb, bool) for o in obs}
-    covered = {o: np.zeros(nb, bool) for o in obs}
-    for c in chunks:
-        covered[c['obs']][((c['all_wl'] - wmin) / dlam).astype(int)] = True
-        if len(c['hot_wl']):
-            flagged[c['obs']][((c['hot_wl'] - wmin) / dlam).astype(int)] = True
-    n_flag = sum(f.astype(int) for f in flagged.values())
-    n_cov = sum(c.astype(int) for c in covered.values())
-    bad = (n_flag >= TELL_MIN_NIGHTS) & (n_flag >= TELL_MIN_FRAC * n_cov)
-    pad = max(1, int(np.ceil((0.5 * (wmin + wmax)) * TELL_PAD_KMS / C_KMS / dlam))) #turn pad to n_boxes
-    bad = binary_dilation(bad, iterations=pad) #make every true region bigger by one "box" per side per iteration
-    print(f'[telluric mask] {bad.mean():.1%} of the wavelength range masked '
-          f'(from {len(obs)} nights)')
-
-    return lambda wl: ~bad[((wl - wmin) / dlam).astype(int).clip(0, nb - 1)]
+# def interp_telluric_gaps(wl, flux, tellur_wl, tellur_trans, threshold=TELLUR_THRESH):
+#     """
+#     Mask regions where tellurics dominate (given a threshold) and interpolate over them
+#     """
+#     trans = np.interp(wl, tellur_wl, tellur_trans, left=1.0, right=1.0)
+#     good = trans >= threshold
+#     print(f'[telluric] {(~good).mean():.1%} of pixels interpolated over')
+#     return np.interp(wl, wl[good], flux[good])
 
 def load_model(path):
     """-> (wavelength, feature) with absorption as negative dips around ~0."""
@@ -346,7 +240,7 @@ def chunk_ccf(wl, d, err, mw, mf, velocities=None):
     Return N(v), D(v) for one chunk (see module docstring)."""
     
     velocities = VELOCITIES if velocities is None else velocities
-    weight = 1.0 / err ** 2
+    weight = abs(np.median(d) / err)
     sw = weight.sum()
     d = d - np.sum(weight * d) / sw # subtract the weighted mean (that way, the outliers stand out)
     N = np.zeros(len(velocities))
@@ -383,9 +277,9 @@ def run_model(chunks, model_path, inject_v=None):
             d = d + np.interp(ch['wl_corr'], mw * (1 + inject_v / C_KMS), mf, left=0.0, right=0.0)
 
         wl, err = ch['wl_corr'], ch['err']
-        if TELL_KEEP is not None:
-            wl, d, err = wl[TELL_KEEP(wl)], d[TELL_KEEP(wl)], err[TELL_KEEP(wl)]
-            plt.plot(wl, d)
+        # if ch['tell_trans'] is not None:
+        #     d = interp_telluric_gaps(wl, d, ch['tell_wl'], ch['tell_trans'])
+        #     plt.plot(wl, d)
         N, D = chunk_ccf(wl, d, err, mw, mf)
 
         #this is where chunks are combined per observation (night) - the N and D arrays are summed up for all chunks of the same night
@@ -433,7 +327,7 @@ def plot_nights(name, per_obs, out_dir):
         for i, setting in enumerate(settings)
     }
 
-    short = name.replace('CO_model_', '').replace('.csv', '')
+    short = name.replace('', '').replace('.csv', '')
 
     stats = [summarize(*per_obs[k]) for k in keys]
     snr = np.array([st[2] for st in stats])
@@ -446,7 +340,6 @@ def plot_nights(name, per_obs, out_dir):
     norm_snr = []
 
     dates = [k.split('_')[0] for k in keys]
-    print(dates)
     t0 = datetime.strptime(dates[0], "%Y-%m-%d")
 
 
@@ -472,55 +365,34 @@ def plot_nights(name, per_obs, out_dir):
         ax.axvline(bary_corrected_v, color='navy', linestyle=':', lw=1.5, alpha=0.99, label='v sys')
         ax.axvline(0, color='k', linestyle='--', lw=1.5, alpha=0.99, label='model rest frame')
         ax.set_ylabel('norm S/N', fontsize=12)
+        ax.set_title(f'{setting}')
     axs[0].legend(fontsize=10)
     axs[-1].set_xlabel('Velocity [km/s]')
-    axs[0].set_title(f'Per-night CCF (each normalised to its own noise), model {short}')
+    plt.suptitle(f'model {short}')
     fig.tight_layout()
     fig.savefig(f'{out_dir}/nights_ccf_{short}.png', dpi=150)
 
     # 1b) same curves on top of each other, no date labels
-    fig, ax = plt.subplots(figsize=(11, 4))
-    for j, y in enumerate(norm_snr):
-        ax.plot(VELOCITIES, y, lw=1, alpha=0.7)
-    ax.set(xlabel='Velocity [km/s]', ylabel='norm S/N',
-        title=f'All nights, model {short}')
-    #ax.axvline(bary_corrected_v, color='navy', linestyle=':', lw=1.5, alpha=0.99, label='v sys')
-    ax.axvline(0, color='k', linestyle='--', lw=1.5, alpha=0.99, label='model rest frame')
-    ax.legend(fontsize=12)
-    ax.grid(alpha=0.3)
-    fig.tight_layout()
-    plt.ylim(0, 10)
-    fig.savefig(f'{out_dir}/nights_ccf_overlay_{short}.png', dpi=150)
-
-    # # 2) night-by-night map
-    # fig, ax = plt.subplots(figsize=(11, 1.5 + 0.35 * len(keys)))
-    # lim = np.nanmax(np.abs(snr))
-    # im = ax.imshow(snr, aspect='auto', origin='lower', cmap='RdBu_r', vmin=-lim, vmax=lim,
-    #                extent=[VELOCITIES[0], VELOCITIES[-1], -0.5, len(keys) - 0.5])
-    # ax.set_yticks(range(len(keys))); ax.set_yticklabels(keys, fontsize=7)
-    # ax.set(xlabel='Velocity [km/s]', title=f'S/N per night, model {short}')
-    # fig.colorbar(im, ax=ax, label='S/N'); fig.tight_layout()
-    # fig.savefig(f'{out_dir}/nights_map_{short}.png', dpi=150)
-
-    # 3) variation of the peak with time
-    # res = pd.DataFrame([st[0] for st in stats], index=keys)
-    # fig, axs = plt.subplots(3, 1, figsize=(9, 8), sharex=True)
-    # x = dates if dates.notna().all() else np.arange(len(keys))
-    # axs[0].plot(x, res['v_peak'], 'o-'); axs[0].set_ylabel('Peak velocity [km/s]')
-    # axs[1].errorbar(x, res['A'], res['A_err'], fmt='o-'); axs[1].set_ylabel('Model scale A')
-    # axs[2].plot(x, res['snr_emp'], 'o-', label='empirical'); axs[2].plot(x, res['snr_formal'], 's--', alpha=.5, label='formal')
-    # axs[2].set_ylabel('S/N'); axs[2].legend()
-    # for a in axs: a.grid(alpha=.3)
-    # axs[0].set_title(f'Night-to-night variation, model {short}')
-    # fig.autofmt_xdate(); fig.tight_layout(); fig.savefig(f'{out_dir}/variation_{short}.png', dpi=150)
-    # return res
+    # fig, ax = plt.subplots(figsize=(11, 4))
+    # for j, y in enumerate(norm_snr):
+    #     ax.plot(VELOCITIES, y, lw=1, alpha=0.7)
+    # ax.set(xlabel='Velocity [km/s]', ylabel='norm S/N',
+    #     title=f'All nights, {short}')
+    # #ax.axvline(bary_corrected_v, color='navy', linestyle=':', lw=1.5, alpha=0.99, label='v sys')
+    # ax.axvline(0, color='k', linestyle='--', lw=1.5, alpha=0.99, label='model rest frame')
+    # ax.legend(fontsize=12)
+    # ax.grid(alpha=0.3)
+    # fig.tight_layout()
+    # plt.ylim(0, 10)
+    # fig.savefig(f'{out_dir}/nights_ccf_overlay_{short}.png', dpi=150)
 
 #%%
 # =============================================================================
 # MAIN
 # =============================================================================
+
+
 def main():
-    global TELL_KEEP
     os.makedirs(OUT_DIR, exist_ok=True)
     raw = []
     for f in OBS_FILES:
@@ -528,7 +400,6 @@ def main():
         print(f'{os.path.basename(f)}: {len(c)} chunks')
         raw += c
     chunks = [c for c in (prepare_chunk(r) for r in raw) if c is not None]
-    TELL_KEEP = build_telluric_mask(chunks)
     obs_keys = sorted({c['obs'] for c in chunks})
     print(f'{len(chunks)} usable chunks in {len(obs_keys)} observations: {obs_keys}')
     if not chunks or not MODEL_FILES:
